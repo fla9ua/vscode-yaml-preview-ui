@@ -1,16 +1,9 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
-import * as fs from 'fs';
 import * as os from 'os';
 import * as crypto from 'crypto';
 
-// Import modules for export functionality
-// Note: These modules work in Node.js environment but not in Webview
 import * as convert from 'xml-js';
-import { stringify } from 'csv-stringify/sync';
-import MarkdownIt from 'markdown-it';
-import * as PDFDocument from 'pdfkit';
-import * as puppeteer from 'puppeteer';
 
 // Variable to hold reference to the Webview panel
 let currentPanel: vscode.WebviewPanel | undefined = undefined;
@@ -251,128 +244,26 @@ async function handleWebviewMessage(panel: vscode.WebviewPanel, message: any) {
       await updateQueue;
       break;
 
-    case 'exportAs':
-      // Export to various formats
-      if (message.content === undefined || message.content === null) {
-        console.error('No content for export');
-        sendMessageToWebview(panel, {
-          command: 'exportComplete',
-          success: false,
-          error: 'No data to export',
-          format: message.format
-        });
-        return;
-      }
-
+    case 'exportAs': {
+      const format = message.format as string;
       try {
-        // Branch processing based on export format
-        let exportContent: string | Buffer;
-        let fileExtension: string;
-        const format = message.format as string;
-        const jsonData = message.content;
-
-        switch (format) {
-          case 'json':
-            exportContent = JSON.stringify(jsonData, null, 2);
-            fileExtension = 'json';
-            break;
-          case 'xml':
-            exportContent = convertToXml(jsonData);
-            fileExtension = 'xml';
-            break;
-          case 'csv':
-            exportContent = convertToCsv(jsonData);
-            fileExtension = 'csv';
-            break;
-          case 'markdown':
-            exportContent = convertToMarkdown(jsonData);
-            fileExtension = 'md';
-            break;
-          case 'html':
-            exportContent = convertToHtml(jsonData);
-            fileExtension = 'html';
-            break;
-          case 'pdf':
-            await exportAsPdf(panel, jsonData, message.yamlContent);
-            return; // PDF output is separate processing, so exit here
-          case 'png':
-            await exportAsPng(panel, jsonData, message.yamlContent);
-            return; // PNG output is separate processing, so exit here
-          default:
-            throw new Error(`Unsupported export format: ${message.format}`);
+        if (message.content === undefined || message.content === null) {
+          throw new Error('No data to export');
         }
-
-        // Generate default filename with date and time
-        const defaultFilename = generateExportFilename(fileExtension);
-        
-        // Get current workspace directory
-        const workspaceDir = getWorkspaceDirectory();
-        
-        // Set default URI
-        let defaultUri: vscode.Uri | undefined = undefined;
-        if (workspaceDir) {
-          defaultUri = vscode.Uri.file(path.join(workspaceDir, defaultFilename));
-        } else {
-          // If workspace cannot be obtained, use user's home directory
-          defaultUri = vscode.Uri.file(path.join(os.homedir(), defaultFilename));
-        }
-
-        // Show save dialog
-        const options: vscode.SaveDialogOptions = {
-          defaultUri: defaultUri,
-          filters: {
-            [`${format.toUpperCase()} Files`]: [fileExtension]
-          },
-          title: `Export as ${format.toUpperCase()}`,
-          saveLabel: `Export as ${format.toUpperCase()}`
-        };
-
-        vscode.window.showSaveDialog(options).then(fileUri => {
-          if (fileUri) {
-            // Save file
-            fs.writeFile(fileUri.fsPath, exportContent, err => {
-              if (err) {
-                console.error(`Error saving ${format} file:`, err);
-                vscode.window.showErrorMessage(`Failed to save ${format.toUpperCase()} file: ${err.message}`);
-                sendMessageToWebview(panel, {
-                  command: 'exportComplete',
-                  success: false,
-                  error: `Failed to save: ${err.message}`,
-                  format: format
-                });
-              } else {
-                console.log(`${format} file saved successfully`);
-                vscode.window.showInformationMessage(`${format.toUpperCase()} file exported successfully: ${fileUri.fsPath}`);
-                sendMessageToWebview(panel, {
-                  command: 'exportComplete',
-                  success: true,
-                  filePath: fileUri.fsPath,
-                  format: format
-                });
-              }
-            });
-          } else {
-            // User cancelled save
-            console.log(`${format} export cancelled by user`);
-            sendMessageToWebview(panel, {
-              command: 'exportComplete',
-              success: false,
-              error: 'Export cancelled by user',
-              format: format
-            });
-          }
-        });
+        const exported = buildExport(format, message.content);
+        await saveExport(panel, format, exported.extension, exported.data);
       } catch (err) {
-        console.error(`Exception during ${message.format} export:`, err);
-        vscode.window.showErrorMessage(`Failed to export ${message.format}: ${String(err)}`);
+        console.error(`Exception during ${format} export:`, err);
+        vscode.window.showErrorMessage(`Failed to export ${format}: ${String(err)}`);
         sendMessageToWebview(panel, {
           command: 'exportComplete',
           success: false,
           error: `Export error: ${String(err)}`,
-          format: message.format
+          format
         });
       }
       break;
+    }
     case 'error':
       // Webview error notification
       console.error('Error in webview:', message.message);
@@ -393,27 +284,6 @@ function convertToXml(jsonData: any): string {
   } catch (err) {
     console.error('Error converting to XML:', err);
     throw new Error('Failed to convert to XML: ' + String(err));
-  }
-}
-
-// Convert JSON to CSV
-function convertToCsv(jsonData: any): string {
-  try {
-    // Convert array data to CSV
-    if (Array.isArray(jsonData)) {
-      return stringify(jsonData, { header: true });
-    }
-    
-    // Convert object data to array for CSV
-    if (typeof jsonData === 'object' && jsonData !== null) {
-      // Process object data as 1-row array
-      return stringify([jsonData], { header: true });
-    }
-    
-    throw new Error('Only array or object data can be converted to CSV');
-  } catch (err) {
-    console.error('Error converting to CSV:', err);
-    throw new Error('Failed to convert to CSV: ' + String(err));
   }
 }
 
@@ -638,285 +508,59 @@ function escapeHtml(str: string): string {
     .replace(/'/g, '&#039;');
 }
 
-// Export JSON to PDF
-async function exportAsPdf(panel: vscode.WebviewPanel, jsonData: any, _yamlContent: string) {
-  try {
-    // Generate default filename with date and time
-    const defaultFilename = generateExportFilename('pdf');
-    
-    // Get current workspace directory
-    const workspaceDir = getWorkspaceDirectory();
-    
-    // Set default URI
-    let defaultUri: vscode.Uri | undefined = undefined;
-    if (workspaceDir) {
-      defaultUri = vscode.Uri.file(path.join(workspaceDir, defaultFilename));
-    } else {
-      // If workspace cannot be obtained, use user's home directory
-      defaultUri = vscode.Uri.file(path.join(os.homedir(), defaultFilename));
-    }
-    
-    // Show save dialog
-    const options: vscode.SaveDialogOptions = {
-      defaultUri: defaultUri,
-      filters: {
-        'PDF Files': ['pdf']
-      },
-      title: 'Export as PDF',
-      saveLabel: 'Export as PDF'
-    };
-
-    const fileUri = await vscode.window.showSaveDialog(options);
-    
-    if (!fileUri) {
-      console.log('PDF export cancelled by user');
-      sendMessageToWebview(panel, {
-        command: 'exportComplete',
-        success: false,
-        error: 'Export cancelled by user',
-        format: 'pdf'
-      });
-      return;
-    }
-
-    // Generate HTML and save to temporary file
-    const htmlContent = convertToHtml(jsonData);
-    const tempHtmlPath = path.join(os.tmpdir(), `yaml-preview-${Date.now()}.html`);
-    fs.writeFileSync(tempHtmlPath, htmlContent);
-
-    // Use Puppeteer to convert to PDF
-    const browser = await puppeteer.launch({ headless: true });
-    const page = await browser.newPage();
-    await page.goto(`file://${tempHtmlPath}`, { waitUntil: 'networkidle0' });
-    
-    await page.pdf({
-      path: fileUri.fsPath,
-      format: 'A4',
-      margin: {
-        top: '1cm',
-        right: '1cm',
-        bottom: '1cm',
-        left: '1cm'
+function buildExport(format: string, content: unknown): { extension: string; data: string | Buffer } {
+  switch (format) {
+    case 'json':
+      return { extension: 'json', data: JSON.stringify(content, null, 2) };
+    case 'xml':
+      return { extension: 'xml', data: convertToXml(content) };
+    case 'markdown':
+      return { extension: 'md', data: convertToMarkdown(content) };
+    case 'html':
+      return { extension: 'html', data: convertToHtml(content) };
+    case 'png': {
+      // The webview renders the preview itself and sends it as a data URL.
+      const match = /^data:image\/png;base64,(.+)$/.exec(String(content));
+      if (!match) {
+        throw new Error('Invalid PNG data');
       }
-    });
-
-    await browser.close();
-    
-    // Delete temporary file
-    try { fs.unlinkSync(tempHtmlPath); } catch (e) { console.error('Failed to delete temp file:', e); }
-
-    console.log('PDF file saved successfully');
-    vscode.window.showInformationMessage(`PDF file exported successfully: ${fileUri.fsPath}`);
-    sendMessageToWebview(panel, {
-      command: 'exportComplete',
-      success: true,
-      filePath: fileUri.fsPath,
-      format: 'pdf'
-    });
-  } catch (err) {
-    console.error('Error exporting to PDF:', err);
-    vscode.window.showErrorMessage(`Failed to export PDF: ${String(err)}`);
-    sendMessageToWebview(panel, {
-      command: 'exportComplete',
-      success: false,
-      error: `Export error: ${String(err)}`,
-      format: 'pdf'
-    });
+      return { extension: 'png', data: Buffer.from(match[1], 'base64') };
+    }
+    default:
+      throw new Error(`Unsupported export format: ${format}`);
   }
 }
 
-// Export JSON to PNG
-async function exportAsPng(panel: vscode.WebviewPanel, _jsonData: any, _yamlContent: string) {
-  try {
-    // Generate default filename with date and time
-    const defaultFilename = generateExportFilename('png');
-    
-    // Get current workspace directory
-    const workspaceDir = getWorkspaceDirectory();
-    
-    // Set default URI
-    let defaultUri: vscode.Uri | undefined = undefined;
-    if (workspaceDir) {
-      defaultUri = vscode.Uri.file(path.join(workspaceDir, defaultFilename));
-    } else {
-      // If workspace cannot be obtained, use user's home directory
-      defaultUri = vscode.Uri.file(path.join(os.homedir(), defaultFilename));
-    }
-    
-    // Show save dialog
-    const options: vscode.SaveDialogOptions = {
-      defaultUri: defaultUri,
-      filters: {
-        'PNG Files': ['png']
-      },
-      title: 'Export as PNG',
-      saveLabel: 'Export as PNG'
-    };
+async function saveExport(panel: vscode.WebviewPanel, format: string, extension: string, data: string | Buffer) {
+  const defaultUri = vscode.Uri.file(
+    path.join(getWorkspaceDirectory() ?? os.homedir(), generateExportFilename(extension))
+  );
+  const label = format.toUpperCase();
+  const fileUri = await vscode.window.showSaveDialog({
+    defaultUri,
+    filters: { [`${label} Files`]: [extension] },
+    title: `Export as ${label}`,
+    saveLabel: `Export as ${label}`
+  });
 
-    const fileUri = await vscode.window.showSaveDialog(options);
-    
-    if (!fileUri) {
-      console.log('PNG export cancelled by user');
-      sendMessageToWebview(panel, {
-        command: 'exportComplete',
-        success: false,
-        error: 'Export cancelled by user',
-        format: 'png'
-      });
-      return;
-    }
-
-    // WebView HTML content
-    // Cannot directly get HTML from WebView, so use messaging
-    return new Promise<void>((resolve, reject) => {
-      let htmlSnapshotTimeout: NodeJS.Timeout | null = null;
-      let captureListener: vscode.Disposable | undefined;
-      
-      // Handler for screenshot capture
-      const captureHandler = async (message: any) => {
-        if (message.command === 'htmlSnapshot') {
-          // Clear timeout
-          if (htmlSnapshotTimeout) {
-            clearTimeout(htmlSnapshotTimeout);
-            htmlSnapshotTimeout = null;
-          }
-          
-          captureListener?.dispose();
-          
-          try {
-            // Get HTML snapshot
-            const htmlContent = message.html;
-            
-            // Create styled HTML
-            const styledHtml = `<!DOCTYPE html>
-<html lang="ja">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>YAML Data Export</title>
-  <style>
-    ${message.styles}
-    body {
-      background-color: white;
-      padding: 20px;
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
-    }
-    /* Additional styles for table */
-    table {
-      border-collapse: collapse;
-      width: 100%;
-      margin: 0;
-    }
-    th, td {
-      border: 1px solid #ddd;
-      padding: 8px 12px;
-      text-align: left;
-    }
-    th {
-      background-color: #f2f2f2;
-      font-weight: bold;
-    }
-    .key-cell {
-      background-color: #f9f9f9;
-      font-weight: 500;
-    }
-  </style>
-</head>
-<body>
-  ${message.tableOnly ? 
-    `<div class="table-container">${htmlContent}</div>` : 
-    `<h1>YAML Data Export</h1><div class="yaml-data">${htmlContent}</div>`
-  }
-</body>
-</html>`;
-            
-            // Save to temporary file
-            const tempHtmlPath = path.join(os.tmpdir(), `yaml-preview-${Date.now()}.html`);
-            fs.writeFileSync(tempHtmlPath, styledHtml);
-            
-            // Use Puppeteer for screenshot
-            const browser = await puppeteer.launch({ 
-              headless: true,
-              args: ['--no-sandbox', '--disable-setuid-sandbox'] 
-            });
-            const page = await browser.newPage();
-            
-            // Set page size
-            await page.setViewport({ 
-              width: 1200, 
-              height: 800, 
-              deviceScaleFactor: 2 
-            });
-            
-            await page.goto(`file://${tempHtmlPath}`, { waitUntil: 'networkidle0' });
-            
-            // Take screenshot
-            await page.screenshot({ 
-              path: fileUri.fsPath, 
-              fullPage: true,
-              omitBackground: false
-            });
-            
-            await browser.close();
-            
-            // Delete temporary file
-            try { fs.unlinkSync(tempHtmlPath); } catch (e) { console.error('Failed to delete temp file:', e); }
-            
-            console.log('PNG file saved successfully');
-            vscode.window.showInformationMessage(`PNG file exported successfully: ${fileUri.fsPath}`);
-            sendMessageToWebview(panel, {
-              command: 'exportComplete',
-              success: true,
-              filePath: fileUri.fsPath,
-              format: 'png'
-            });
-            
-            resolve();
-          } catch (err) {
-            console.error('Error during PNG screenshot capture:', err);
-            sendMessageToWebview(panel, {
-              command: 'exportComplete',
-              success: false,
-              error: `Export error: ${String(err)}`,
-              format: 'png'
-            });
-            
-            reject(err);
-          }
-        }
-      };
-      
-      // Register event handler to process messages from Webview
-      captureListener = panel.webview.onDidReceiveMessage(captureHandler);
-      
-      // Notify Webview for screenshot preparation
-      panel.webview.postMessage({ command: 'captureHtmlSnapshot' });
-      
-      // Set 10-second timeout
-      htmlSnapshotTimeout = setTimeout(() => {
-        console.error('Timeout waiting for HTML snapshot from WebView');
-        captureListener?.dispose();
-        sendMessageToWebview(panel, {
-          command: 'exportComplete',
-          success: false,
-          error: 'Timeout waiting for HTML snapshot from WebView',
-          format: 'png'
-        });
-        
-        reject(new Error('Timeout waiting for HTML snapshot'));
-      }, 10000);
-    });
-  } catch (err) {
-    console.error('Error exporting to PNG:', err);
-    vscode.window.showErrorMessage(`Failed to export PNG: ${String(err)}`);
+  if (!fileUri) {
     sendMessageToWebview(panel, {
       command: 'exportComplete',
       success: false,
-      error: `Export error: ${String(err)}`,
-      format: 'png'
+      error: 'Export cancelled by user',
+      format
     });
+    return;
   }
+
+  await vscode.workspace.fs.writeFile(fileUri, typeof data === 'string' ? Buffer.from(data, 'utf8') : data);
+  vscode.window.showInformationMessage(`${label} file exported successfully: ${fileUri.fsPath}`);
+  sendMessageToWebview(panel, {
+    command: 'exportComplete',
+    success: true,
+    filePath: fileUri.fsPath,
+    format
+  });
 }
 
 // Generate HTML to display in Webview

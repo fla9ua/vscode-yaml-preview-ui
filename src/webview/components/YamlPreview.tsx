@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { useState, useEffect, useRef } from 'react';
+import { toPng } from 'html-to-image';
 import { TableView } from './TableView';
 import { YamlDetector, YamlFormat } from '../../utils/yaml-detector';
 import { ThemeProvider } from '../utils/themeContext';
@@ -17,7 +18,7 @@ interface YamlPreviewProps {
 }
 
 // Export format definition
-type ExportFormat = 'json' | 'xml' | 'pdf' | 'csv' | 'markdown' | 'html' | 'png';
+type ExportFormat = 'json' | 'xml' | 'markdown' | 'html' | 'png';
 
 // Component wrapped with theme
 const YamlPreviewInner: React.FC<YamlPreviewProps> = ({ initialContent, initialUri, vscodeApi }) => {
@@ -113,100 +114,6 @@ const YamlPreviewInner: React.FC<YamlPreviewProps> = ({ initialContent, initialU
           setCommunicationStatus(`Error: ${message.error || 'Export failed'}`);
           setTimeout(() => setCommunicationStatus(null), 5000);
         }
-      } else if (message.command === 'prepareForScreenshot') {
-        // Process screenshot preparation
-        console.log('YamlPreview: Preparing for screenshot');
-        // Close export menu if open
-        setShowExportMenu(false);
-        // Hide notification messages
-        setCommunicationStatus(null);
-        // Prepare other UI elements as needed (e.g., expand all nodes)
-      } else if (message.command === 'captureHtmlSnapshot') {
-        // Capture and send HTML snapshot
-        console.log('YamlPreview: Capturing HTML snapshot');
-        
-        // Hide export menu
-        setShowExportMenu(false);
-        // Hide notification messages
-        setCommunicationStatus(null);
-        
-        // Wait a moment to capture snapshot (to allow UI updates to complete)
-        setTimeout(() => {
-          try {
-            // Get table element only
-            const tableElement = document.querySelector('.content-view table');
-            if (!tableElement) {
-              // If table not found, use entire content view as fallback
-              const contentElement = document.querySelector('.content-view');
-              if (!contentElement) {
-                throw new Error('Content element not found');
-              }
-              
-              // Get style information
-              const styles = Array.from(document.styleSheets)
-                .filter(sheet => {
-                  try {
-                    // CSSStyleSheet.cssRules access may be restricted by CORS policy
-                    return sheet.cssRules !== null;
-                  } catch (e) {
-                    return false;
-                  }
-                })
-                .map(sheet => {
-                  return Array.from(sheet.cssRules)
-                    .map(rule => rule.cssText)
-                    .join('\n');
-                })
-                .join('\n');
-              
-              // Get HTML content (excluding edit-related UI elements)
-              const html = contentElement.innerHTML;
-              
-              // Send snapshot information to VSCode
-              vscodeApi.postMessage({
-                command: 'htmlSnapshot',
-                html: html,
-                styles: styles
-              });
-            } else {
-              // If table element found, use it only
-              // Get style information
-              const styles = Array.from(document.styleSheets)
-                .filter(sheet => {
-                  try {
-                    return sheet.cssRules !== null;
-                  } catch (e) {
-                    return false;
-                  }
-                })
-                .map(sheet => {
-                  return Array.from(sheet.cssRules)
-                    .map(rule => rule.cssText)
-                    .join('\n');
-                })
-                .join('\n');
-              
-              // Get table HTML
-              const html = tableElement.outerHTML;
-              
-              // Send snapshot information to VSCode
-              vscodeApi.postMessage({
-                command: 'htmlSnapshot',
-                html: html,
-                styles: styles,
-                tableOnly: true
-              });
-            }
-            
-            console.log('YamlPreview: HTML snapshot sent to VSCode');
-          } catch (err) {
-            console.error('Error capturing HTML snapshot:', err);
-            vscodeApi.postMessage({
-              command: 'htmlSnapshotError',
-              error: String(err)
-            });
-          }
-        }, 200); // Set 200ms delay
       }
     };
 
@@ -243,27 +150,44 @@ const YamlPreviewInner: React.FC<YamlPreviewProps> = ({ initialContent, initialU
     };
   }, [showExportMenu]);
 
+  const postExport = (format: ExportFormat, content: unknown) => {
+    vscodeApi.postMessage({ command: 'exportAs', format, content });
+    setCommunicationStatus(`Exporting as ${format.toUpperCase()}...`);
+  };
+
   // Export in specified format
-  const exportAs = (format: ExportFormat) => {
-    console.log(`YamlPreview: Exporting as ${format}`);
-    
+  const exportAs = async (format: ExportFormat) => {
+    setShowExportMenu(false);
+
     if (!jsonData) {
-      console.error('Cannot export: No valid data');
       setCommunicationStatus('Error: No valid data to export');
       setTimeout(() => setCommunicationStatus(null), 3000);
       return;
     }
-    
-    // Send export message to VS Code extension
-    vscodeApi.postMessage({
-      command: 'exportAs',
-      format: format,
-      content: jsonData,
-      yamlContent: yamlContent
-    });
-    
-    setCommunicationStatus(`Exporting as ${format.toUpperCase()}...`);
-    setShowExportMenu(false); // Close menu
+
+    if (format !== 'png') {
+      postExport(format, jsonData);
+      return;
+    }
+
+    const target = document.querySelector<HTMLElement>('.content-view');
+    if (!target) {
+      setCommunicationStatus('Error: Nothing to capture');
+      setTimeout(() => setCommunicationStatus(null), 3000);
+      return;
+    }
+    try {
+      const dataUrl = await toPng(target, {
+        // The capture target itself is transparent; use the preview's own background.
+        backgroundColor: getComputedStyle(target.closest('.yaml-preview-container') ?? target).backgroundColor,
+        pixelRatio: 2
+      });
+      postExport(format, dataUrl);
+    } catch (err) {
+      console.error('Failed to render PNG:', err);
+      setCommunicationStatus(`Error: Failed to render PNG: ${String(err)}`);
+      setTimeout(() => setCommunicationStatus(null), 5000);
+    }
   };
 
   // Toggle export menu
