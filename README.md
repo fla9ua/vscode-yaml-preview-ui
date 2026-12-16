@@ -9,10 +9,10 @@ A Visual Studio Code extension that provides visualization and editing capabilit
 
 ## Features
 
-- Hierarchical, interactive UI display for YAML files
-- Edit mode toggleable with double-click
-- Preview display from context menu
-- Export to various formats (JSON, Markdown, HTML, XML, PNG)
+- Shows YAML files as nested, interactive tables
+- Edit keys and values in place by double-clicking; comments, anchors and quoting in the file are kept
+- Detects common formats: Kubernetes, Docker Compose, OpenAPI, AWS CloudFormation and GitHub Actions
+- Export to JSON, Markdown, HTML, XML and PNG
 
 ![sample](https://github.com/user-attachments/assets/f67fdddf-07a8-42f6-9afa-4a511050703a)
 
@@ -25,24 +25,32 @@ A Visual Studio Code extension that provides visualization and editing capabilit
    - Select "Show YAML Preview" from the command palette (Ctrl+Shift+P / Cmd+Shift+P)
    - Right-click in the editor and select "Show YAML Preview" from the context menu
 
-### Navigation and Interaction
+### Navigation
 
-- Click on triangle icons next to objects or arrays to expand/collapse
-- Use the search box to filter content by key or value
-- The breadcrumb navigation at the top shows your current position in the hierarchy
+- Nested mappings appear as nested tables, and lists of strings as bullet lists
+- The preview updates as you type in the editor, and follows you when you switch to another YAML file
+- The colors follow your VS Code light or dark theme
 
-### Editing Mode
+### Editing
 
-- Click the "Edit YAML" button to switch to editing mode
-- Double-click on any value to edit it directly
-- After editing, click "Show Preview" to apply and view your changes
+- Double-click any key or value to edit it
+- Press Enter or click elsewhere to save, or press Escape to cancel. Multi-line strings open in a text area; save them with Ctrl+Enter (Cmd+Enter on macOS)
+- Changes are written to the YAML file and saved right away. Only the edited value changes; comments, anchors, quoting, indentation and blank lines elsewhere are left as they are
+- `true`, `false`, numbers, `null`/`~`, `.nan`/`.inf` and empty input are read as YAML values; anything else, such as `#fff`, is saved as text. A value that was a string stays a string
+- Values that come from an alias (`*anchor`) or a merge key (`<<: *anchor`) cannot be edited from the preview; edit the anchored value instead
+- If the file changes before an edit is saved, the edit is not applied and you are asked to try again
 
 ### Exporting
 
-1. Click the "Export" button in the preview toolbar
-2. Select your desired export format:
+1. Click the "Export" button in the preview
+2. Select a format:
    - JSON: Structured data format
    - Markdown: For documentation
    - HTML: For web display
-   - XML: For data interchange
-   - PNG: For image representation
+   - XML: For data interchange (lists become `<item>` elements; keys that are not valid XML names go in a `key` attribute)
+   - PNG: An image of the whole table, including columns scrolled out of view
+3. Choose where to save the file
+
+## Release notes
+
+See [CHANGELOG.md](CHANGELOG.md).
