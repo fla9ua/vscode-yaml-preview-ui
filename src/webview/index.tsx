@@ -3,6 +3,8 @@ import * as ReactDOM from 'react-dom';
 import { YamlPreview } from './components/YamlPreview';
 import { ThemeProvider } from './utils/themeContext';
 import './utils/themeStyles.css';
+import './styles/preview.css';
+import './styles/table.css';
 
 // グローバルオブジェクトのポリフィル - より堅牢な実装
 if (typeof globalThis.process === 'undefined') {
@@ -15,9 +17,6 @@ if (typeof globalThis.process === 'undefined') {
     }
   };
 }
-
-// デバッグログ
-console.log('Webview script loaded');
 
 // グローバルに定義されている初期データを取得
 declare global {
@@ -34,17 +33,9 @@ declare global {
   }
 }
 
-// DOMContentLoadedイベントでの初期化を確保
-document.addEventListener('DOMContentLoaded', () => {
-  console.log('DOM fully loaded, initializing app');
-  initializeApp();
-});
-
-// すでにDOMがロードされている場合に備えて
 if (document.readyState === 'loading') {
-  console.log('Document is still loading, waiting for DOMContentLoaded');
+  document.addEventListener('DOMContentLoaded', initializeApp);
 } else {
-  console.log('Document already loaded, initializing immediately');
   initializeApp();
 }
 
@@ -52,10 +43,6 @@ if (document.readyState === 'loading') {
 function initializeApp() {
   // エラーハンドリングを強化
   try {
-    // デバッグログ - 初期データの確認
-    console.log('Initial data:', typeof window.initialData !== 'undefined' ? 'Available' : 'Not available');
-    console.log('VS Code API:', typeof window.acquireVsCodeApi === 'function' ? 'Available' : 'Not available');
-
     // 必要なオブジェクトがない場合は早期リターン
     if (typeof window.initialData === 'undefined') {
       console.error('initialData is not defined');
@@ -72,7 +59,6 @@ function initializeApp() {
     try {
       // VSCode APIへのアクセス
       const vscode = window.acquireVsCodeApi();
-      console.log('VS Code API acquired');
 
       // acquireVsCodeApi() may only be called once, so error reporting lives here.
       window.addEventListener('error', event => {
@@ -86,7 +72,6 @@ function initializeApp() {
         return;
       }
 
-      console.log('Root element found, rendering React component');
       
       // Reactコンポーネントのレンダリング
       ReactDOM.render(
@@ -101,7 +86,6 @@ function initializeApp() {
         </React.StrictMode>,
         rootElement
       );
-      console.log('React component rendered');
 
     } catch (error) {
       console.error('Error initializing webview:', error);
