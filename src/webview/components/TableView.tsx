@@ -26,11 +26,6 @@ interface NestedTableProps {
 // コンポーネント定義を削除（外部からインポートされたものを使用）
 
 export const TableView: React.FC<TableViewProps> = ({ data, vscodeApi, yamlContent, documentUri }) => {
-  // データが無効な場合の表示
-  if (data === null || data === undefined) {
-    return <div className="table-view-empty">No valid data to display</div>;
-  }
-  
   // 保存状態の管理
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -121,6 +116,11 @@ export const TableView: React.FC<TableViewProps> = ({ data, vscodeApi, yamlConte
   const updateYamlValue = (path: string[], newValue: any) => {
     sendUpdate(base => setYamlValue(base, path, newValue), 'value');
   };
+
+  // Must come after every hook so the hook order never depends on the data.
+  if (data === null || data === undefined) {
+    return <div className="table-view-empty">No valid data to display</div>;
+  }
 
   return (
     <div className="table-view">

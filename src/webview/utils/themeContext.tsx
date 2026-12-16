@@ -1,45 +1,39 @@
 import * as React from 'react';
-import { createContext, useContext, useEffect, useRef } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 
 export type ThemeMode = 'light' | 'dark';
 
 interface ThemeContextType {
-  containerRef: React.RefObject<HTMLDivElement>;
   theme: ThemeMode;
 }
 
-const ThemeContext = createContext<ThemeContextType>({
-  containerRef: { current: null },
-  theme: 'dark'
-});
+const ThemeContext = createContext<ThemeContextType>({ theme: 'dark' });
 
-// VSCodeのテーマを検出する関数
+// VS Code sets these classes on <body> and swaps them when the user changes theme.
 const detectVSCodeTheme = (): ThemeMode => {
-  const bodyClasses = document.body.className;
-  return bodyClasses.includes('vscode-light') ? 'light' : 'dark';
+  const classes = document.body.classList;
+  return classes.contains('vscode-light') || classes.contains('vscode-high-contrast-light') ? 'light' : 'dark';
 };
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const theme = detectVSCodeTheme();
+  const [theme, setTheme] = useState<ThemeMode>(detectVSCodeTheme);
 
   useEffect(() => {
-    if (containerRef.current) {
-      containerRef.current.setAttribute('data-theme', theme);
-    }
-  }, [theme]);
+    const observer = new MutationObserver(() => setTheme(detectVSCodeTheme()));
+    observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    return () => observer.disconnect();
+  }, []);
 
   return (
-    <ThemeContext.Provider value={{ containerRef, theme }}>
-      <div 
-        ref={containerRef} 
+    <ThemeContext.Provider value={{ theme }}>
+      <div
         data-theme={theme}
-        style={{ 
-          width: '100%', 
+        style={{
+          width: '100%',
           height: '100%',
-          transition: 'background-color 0.3s ease, color 0.3s ease' 
+          transition: 'background-color 0.3s ease, color 0.3s ease'
         }}
       >
         {children}
@@ -48,4 +42,4 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
   );
 };
 
-export const useTheme = () => useContext(ThemeContext); 
+export const useTheme = () => useContext(ThemeContext);
