@@ -176,17 +176,26 @@ const YamlPreviewInner: React.FC<YamlPreviewProps> = ({ initialContent, initialU
       setTimeout(() => setCommunicationStatus(null), 3000);
       return;
     }
+    // Tables wider than the panel scroll horizontally; let them overflow while
+    // capturing and size the image to the content, so nothing is cut off.
+    const scrollers = Array.from(target.querySelectorAll<HTMLElement>('.table-view'));
+    const savedOverflow = scrollers.map(el => el.style.overflow);
+    scrollers.forEach(el => { el.style.overflow = 'visible'; });
     try {
       const dataUrl = await toPng(target, {
         // The capture target itself is transparent; use the preview's own background.
         backgroundColor: getComputedStyle(target.closest('.yaml-preview-container') ?? target).backgroundColor,
-        pixelRatio: 2
+        pixelRatio: 2,
+        width: target.scrollWidth,
+        height: target.scrollHeight
       });
       postExport(format, dataUrl);
     } catch (err) {
       console.error('Failed to render PNG:', err);
       setCommunicationStatus(`Error: Failed to render PNG: ${String(err)}`);
       setTimeout(() => setCommunicationStatus(null), 5000);
+    } finally {
+      scrollers.forEach((el, i) => { el.style.overflow = savedOverflow[i]; });
     }
   };
 
