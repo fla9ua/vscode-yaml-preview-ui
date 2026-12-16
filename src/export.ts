@@ -1,5 +1,3 @@
-import * as convert from 'xml-js';
-
 export function buildExport(format: string, content: unknown): { extension: string; data: string | Buffer } {
   switch (format) {
     case 'json':
@@ -30,76 +28,104 @@ export function generateExportFilename(extension: string, now: Date = new Date()
   return `${date}_${time}_export.${extension}`;
 }
 
-// Convert JSON to XML
-function convertToXml(jsonData: any): string {
-  const options = {
-    compact: true,
-    ignoreComment: true,
-    spaces: 2
-  };
-  return convert.js2xml({ root: jsonData }, options);
+// Characters XML 1.0 does not allow anywhere in a document.
+const INVALID_XML_CHARS = /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu;
+// Element names written as-is. Anything else (spaces, `/`, a leading digit,
+// a `:` that would read as a namespace prefix) goes in a key attribute.
+const PLAIN_XML_NAME = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
+
+function escapeXml(value: string, quote = false): string {
+  const text = value
+    .replace(INVALID_XML_CHARS, '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  return quote ? text.replace(/"/g, '&quot;') : text;
+}
+
+function xmlElement(name: string, attrs: string, value: unknown, indent: string): string {
+  const open = `${indent}<${name}${attrs}`;
+  if (value === null || value === undefined) {
+    return `${open}/>`;
+  }
+  if (typeof value !== 'object') {
+    return `${open}>${escapeXml(String(value))}</${name}>`;
+  }
+  const children = Array.isArray(value)
+    ? value.map(item => xmlElement('item', '', item, indent + '  '))
+    : Object.entries(value as Record<string, unknown>).map(([key, child]) =>
+        PLAIN_XML_NAME.test(key)
+          ? xmlElement(key, '', child, indent + '  ')
+          : xmlElement('item', ` key="${escapeXml(key, true)}"`, child, indent + '  ')
+      );
+  if (children.length === 0) {
+    return `${open}/>`;
+  }
+  return `${open}>\n${children.join('\n')}\n${indent}</${name}>`;
+}
+
+// Convert JSON to XML: a single <root>, sequences as <item> elements.
+function convertToXml(jsonData: unknown): string {
+  return xmlElement('root', '', jsonData, '');
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+// Text for one Markdown table cell: pipes escaped, line breaks as <br>.
+function markdownCell(value: unknown): string {
+  return String(value ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>');
+}
+
+function summarize(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `Array(${value.length})`;
+  }
+  if (isPlainObject(value)) {
+    return `Object(${Object.keys(value).length} properties)`;
+  }
+  return markdownCell(value);
 }
 
 // Convert JSON to Markdown
-function convertToMarkdown(jsonData: any): string {
+function convertToMarkdown(jsonData: unknown): string {
   let markdown = '# YAML Data Export\n\n';
-  
-  // Format JSON and add
+
   markdown += '```json\n';
   markdown += JSON.stringify(jsonData, null, 2);
   markdown += '\n```\n\n';
-  
-  // Add data structure as table format (simplified implementation)
-  if (typeof jsonData === 'object' && jsonData !== null) {
-    markdown += '## Data Structure\n\n';
-    
-    if (Array.isArray(jsonData)) {
-      markdown += '### Array Items\n\n';
-      
-      // If array, show first 10 items as sample
-      const sample = jsonData.slice(0, 10);
-      if (sample.length > 0 && typeof sample[0] === 'object') {
-        // If object array, show properties in table
-        const keys = Object.keys(sample[0]);
-        markdown += '| ' + keys.join(' | ') + ' |\n';
-        markdown += '| ' + keys.map(() => '---').join(' | ') + ' |\n';
-        
-        sample.forEach(item => {
-          markdown += '| ' + keys.map(key => String(item[key] || '')).join(' | ') + ' |\n';
-        });
-      } else {
-        // If primitive array, show simple list
-        sample.forEach(item => {
-          markdown += `- ${String(item)}\n`;
-        });
-      }
-      
-      if (jsonData.length > 10) {
-        markdown += '\n*... and more items*\n';
-      }
+
+  if (Array.isArray(jsonData)) {
+    markdown += '## Data Structure\n\n### Array Items\n\n';
+    // Show the first 10 items as a sample.
+    const sample = jsonData.slice(0, 10);
+    const objects = sample.filter(isPlainObject);
+    if (objects.length > 0 && objects.length === sample.length) {
+      // Columns are the union of the sampled objects' keys.
+      const keys = Array.from(new Set(objects.flatMap(item => Object.keys(item))));
+      markdown += '| ' + keys.map(markdownCell).join(' | ') + ' |\n';
+      markdown += '| ' + keys.map(() => '---').join(' | ') + ' |\n';
+      objects.forEach(item => {
+        markdown += '| ' + keys.map(key => summarize(item[key])).join(' | ') + ' |\n';
+      });
     } else {
-      markdown += '### Object Properties\n\n';
-      
-      // If object, show key and value in table
-      markdown += '| Key | Value |\n';
-      markdown += '| --- | ----- |\n';
-      
-      Object.entries(jsonData).forEach(([key, value]) => {
-        let valueStr: string;
-        
-        if (typeof value === 'object' && value !== null) {
-          valueStr = Array.isArray(value) 
-            ? `Array(${(value as any[]).length})` 
-            : `Object(${Object.keys(value).length} properties)`;
-        } else {
-          valueStr = String(value);
-        }
-        
-        markdown += `| ${key} | ${valueStr} |\n`;
+      sample.forEach(item => {
+        markdown += `- ${summarize(item)}\n`;
       });
     }
+    if (jsonData.length > 10) {
+      markdown += '\n*... and more items*\n';
+    }
+  } else if (isPlainObject(jsonData)) {
+    markdown += '## Data Structure\n\n### Object Properties\n\n';
+    markdown += '| Key | Value |\n';
+    markdown += '| --- | ----- |\n';
+    Object.entries(jsonData).forEach(([key, value]) => {
+      markdown += `| ${markdownCell(key)} | ${summarize(value)} |\n`;
+    });
   }
-  
+
   return markdown;
 }
 
