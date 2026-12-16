@@ -10,3 +10,7 @@ out/**/*.map
 tsconfig.json
 webpack.config.js
 **/*.vsix
+e2e/**
+out-e2e/**
+.vscode-test/**
+tsconfig.e2e.json

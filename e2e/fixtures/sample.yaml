@@ -1,0 +1,8 @@
+# top comment
+name: my-app   # inline comment
+version: "1.0"
+servers:
+  - host: a.example.com
+    port: 80
+defaults: &defaults
+  timeout: 30
