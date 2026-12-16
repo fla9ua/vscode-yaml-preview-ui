@@ -1,13 +1,14 @@
 import * as React from 'react';
 import { useState, useEffect, useRef } from 'react';
-import * as jsYaml from 'js-yaml';
 import { TableView } from './TableView';
 import { YamlDetector, YamlFormat } from '../../utils/yaml-detector';
 import { ThemeProvider } from '../utils/themeContext';
+import { parseYamlForDisplay } from '../utils/yamlEdit';
 
 // Property type definition
 interface YamlPreviewProps {
   initialContent: string;
+  initialUri: string;
   vscodeApi: {
     postMessage: (message: any) => void;
     getState: () => any;
@@ -19,9 +20,11 @@ interface YamlPreviewProps {
 type ExportFormat = 'json' | 'xml' | 'pdf' | 'csv' | 'markdown' | 'html' | 'png';
 
 // Component wrapped with theme
-const YamlPreviewInner: React.FC<YamlPreviewProps> = ({ initialContent, vscodeApi }) => {
+const YamlPreviewInner: React.FC<YamlPreviewProps> = ({ initialContent, initialUri, vscodeApi }) => {
   // YAML content state
   const [yamlContent, setYamlContent] = useState<string>(initialContent);
+  // URI of the document being previewed; edits are written back to it
+  const [documentUri, setDocumentUri] = useState<string>(initialUri);
   // Parsed JSON data
   const [jsonData, setJsonData] = useState<any>(null);
   // Error message
@@ -42,9 +45,9 @@ const YamlPreviewInner: React.FC<YamlPreviewProps> = ({ initialContent, vscodeAp
       // Make sure this code runs in browser environment
       let data = null;
       try {
-        data = jsYaml.load(content);
+        data = parseYamlForDisplay(content);
       } catch (loadErr) {
-        console.error('JS-YAML load error:', loadErr);
+        console.error('YAML load error:', loadErr);
         throw loadErr;
       }
       
@@ -81,6 +84,9 @@ const YamlPreviewInner: React.FC<YamlPreviewProps> = ({ initialContent, vscodeAp
       console.log('YamlPreview: Received message from vscode:', message);
       
       if (message.command === 'updateContent') {
+        if (typeof message.uri === 'string') {
+          setDocumentUri(message.uri);
+        }
         if (message.content && message.content !== lastContentRef.current) {
           console.log('YamlPreview: Updating content from VSCode message');
           setYamlContent(message.content);
@@ -504,7 +510,7 @@ const YamlPreviewInner: React.FC<YamlPreviewProps> = ({ initialContent, vscodeAp
       {/* JSON display or table display */}
       {!error && jsonData && (
         <div className="content-view">
-          <TableView data={jsonData} vscodeApi={vscodeApi} yamlContent={yamlContent} />
+          <TableView data={jsonData} vscodeApi={vscodeApi} yamlContent={yamlContent} documentUri={documentUri} />
         </div>
       )}
     </div>
