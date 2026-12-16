@@ -1,0 +1,261 @@
+.table-view {
+  font-family: var(--vscode-editor-font-family);
+  overflow-x: auto;
+  background-color: var(--panel-background);
+  border-radius: 6px;
+  padding: 16px;
+  box-shadow: 0 2px 10px var(--shadow-color);
+  color: var(--text-color);
+  position: relative;
+}
+
+.yaml-table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0;
+  border: 1px solid var(--border-color);
+  background-color: var(--panel-background);
+}
+.yaml-table th, .yaml-table td {
+  border: 1px solid var(--border-color);
+  padding: 10px;
+  text-align: left;
+  vertical-align: top;
+}
+.yaml-table th {
+  background-color: var(--background-color);
+  color: var(--text-color);
+  font-weight: bold;
+}
+.key-cell {
+  width: 200px;
+  font-weight: bold;
+  background-color: var(--format-background);
+  border-right: 2px solid var(--border-color);
+  color: var(--format-text);
+  cursor: pointer;
+}
+.key-cell:hover {
+  background-color: var(--button-hover);
+  color: var(--button-text);
+}
+.key-text {
+  padding: 2px 4px;
+  border-radius: 2px;
+  transition: background-color 0.2s;
+}
+.key-text:hover {
+  background-color: var(--button-hover);
+  color: var(--button-text);
+}
+.value-cell {
+  background-color: var(--panel-background);
+}
+.value-cell:hover {
+  background-color: var(--background-color);
+}
+.nested-table-container {
+  padding: 0;
+}
+.nested-table-container .yaml-table {
+  margin: 0;
+  width: 100%;
+  border-width: 1px;
+}
+/* ダークモード対応レベル別スタイル */
+[data-theme='light'] .level-0 .key-cell {
+  background-color: #f3f3f5;
+  color: #555555;
+}
+[data-theme='light'] .level-1 .key-cell {
+  background-color: #f5f5f7;
+  color: #555555;
+}
+[data-theme='light'] .level-2 .key-cell {
+  background-color: #f7f7f9;
+  color: #555555;
+}
+[data-theme='light'] .level-3 .key-cell {
+  background-color: #f9f9fb;
+  color: #555555;
+}
+[data-theme='light'] .level-4 .key-cell {
+  background-color: #fbfbfd;
+  color: #555555;
+}
+[data-theme='dark'] .level-0 .key-cell {
+  background-color: #2d3439;
+  color: #ffffff;
+}
+[data-theme='dark'] .level-1 .key-cell {
+  background-color: #33393e;
+  color: #ffffff;
+}
+[data-theme='dark'] .level-2 .key-cell {
+  background-color: #393f44;
+  color: #ffffff;
+}
+[data-theme='dark'] .level-3 .key-cell {
+  background-color: #3f454a;
+  color: #ffffff;
+}
+[data-theme='dark'] .level-4 .key-cell {
+  background-color: #454b50;
+  color: #ffffff;
+}
+[data-theme='light'] .level-0 {
+  border-left: 5px solid #8a9aa3;
+}
+[data-theme='light'] .level-1 {
+  border-left: 5px solid #96a5ad;
+}
+[data-theme='light'] .level-2 {
+  border-left: 5px solid #a2b0b7;
+}
+[data-theme='light'] .level-3 {
+  border-left: 5px solid #aebbc1;
+}
+[data-theme='light'] .level-4 {
+  border-left: 5px solid #bac6cc;
+}
+[data-theme='dark'] .level-0 {
+  border-left: 5px solid #4a5a64;
+}
+[data-theme='dark'] .level-1 {
+  border-left: 5px solid #56666f;
+}
+[data-theme='dark'] .level-2 {
+  border-left: 5px solid #62727a;
+}
+[data-theme='dark'] .level-3 {
+  border-left: 5px solid #6e7e85;
+}
+[data-theme='dark'] .level-4 {
+  border-left: 5px solid #7a8a90;
+}
+.undefined-value {
+  color: #888888;
+  font-style: italic;
+}
+[data-theme='light'] .string-value {
+  color: #5e7985;
+  font-weight: normal;
+}
+[data-theme='light'] .number-value {
+  color: #4e9170;
+  font-weight: normal;
+}
+[data-theme='light'] .boolean-value {
+  color: #69767e;
+  font-weight: normal;
+}
+[data-theme='dark'] .string-value {
+  color: #a6bbc5;
+  font-weight: normal;
+}
+[data-theme='dark'] .number-value {
+  color: #89d185;
+  font-weight: normal;
+}
+[data-theme='dark'] .boolean-value {
+  color: #8fa0a8;
+  font-weight: bold;
+}
+.array-items {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.array-item {
+  padding: 4px 6px;
+  background-color: var(--panel-background);
+  border-radius: 3px;
+}
+.array-item:not(:last-child) {
+  border-bottom: 1px dashed var(--border-color);
+  margin-bottom: 4px;
+}
+.table-view-empty {
+  padding: 20px;
+  text-align: center;
+  color: var(--text-color);
+  font-style: italic;
+  background-color: var(--background-color);
+  border-radius: 4px;
+  border: 1px solid var(--border-color);
+}
+.list-container {
+  margin: 0;
+  padding-left: 16px;
+  list-style-type: none;
+}
+.bullet-list {
+  margin: 4px 0;
+  padding-left: 0;
+  list-style-type: none;
+}
+.bullet-item {
+  position: relative;
+  padding: 4px 0 4px 18px;
+  margin-bottom: 2px;
+}
+.bullet-item::before {
+  content: "• ";
+  color: var(--button-background);
+  position: absolute;
+  left: 0;
+  font-weight: bold;
+}
+hr {
+  border: none;
+  border-top: 1px solid var(--border-color);
+  margin: 8px 0;
+}
+.editable-hint {
+  font-size: 12px;
+  color: var(--text-color);
+  margin-top: 10px;
+  font-style: italic;
+  text-align: right;
+}
+.save-indicator {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  padding: 10px 16px;
+  background-color: var(--status-background);
+  color: var(--status-text);
+  border-radius: 4px;
+  font-size: 14px;
+  box-shadow: 0 2px 8px var(--shadow-color);
+  z-index: 1000;
+  animation: fadeIn 0.3s ease;
+}
+.error-indicator {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  padding: 10px 16px;
+  background-color: var(--error-background);
+  color: var(--error-text);
+  border-radius: 4px;
+  font-size: 14px;
+  box-shadow: 0 2px 8px var(--shadow-color);
+  z-index: 1000;
+  animation: fadeIn 0.3s ease;
+}
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* 値のタイプごとの色とスタイルを強化 */
+span.string-value:hover, span.number-value:hover, span.boolean-value:hover, span.undefined-value:hover {
+  background-color: var(--button-hover);
+  opacity: 0.9;
+}
+
+/* 編集可能なフィールドを示す視覚的手がかり */
+span.string-value, span.number-value, span.boolean-value, span.undefined-value {
+  border-bottom: 1px dotted var(--border-color);
+}

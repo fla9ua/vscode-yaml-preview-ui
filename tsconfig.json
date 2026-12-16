@@ -7,11 +7,13 @@
     "sourceMap": true,
     "rootDir": "src",
     "strict": true,
+    "noUnusedLocals": true,
     "noImplicitReturns": true,
     "noFallthroughCasesInSwitch": true,
     "noUnusedParameters": true,
     "jsx": "react",
     "esModuleInterop": true
   },
+  "include": ["src"],
   "exclude": ["node_modules", ".vscode-test"]
 } 

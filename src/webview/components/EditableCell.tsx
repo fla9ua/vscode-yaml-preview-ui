@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { useState, useRef, useEffect } from 'react';
+import { parseEditedScalar } from '../utils/yamlEdit';
 
 interface EditableCellProps {
   value: any;
@@ -7,11 +8,25 @@ interface EditableCellProps {
   onSave: (path: string[], newValue: any) => void;
 }
 
+// Text shown in the editor. Non-finite numbers use their YAML spelling so that
+// opening and closing the editor reads them back as the same number.
+export function toEditText(value: unknown): string {
+  if (value === null || value === undefined) {
+    return '';
+  }
+  if (typeof value === 'number' && !Number.isFinite(value)) {
+    return Number.isNaN(value) ? '.nan' : value > 0 ? '.inf' : '-.inf';
+  }
+  return String(value);
+}
+
 // 編集可能なセルコンポーネント
 export const EditableCell: React.FC<EditableCellProps> = ({ value, path, onSave }) => {
   const [isEditing, setIsEditing] = useState(false);
-  const [editValue, setEditValue] = useState(value !== null && value !== undefined ? String(value) : '');
-  const inputRef = useRef<HTMLInputElement>(null);
+  const [editValue, setEditValue] = useState(toEditText(value));
+  const inputRef = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
+  // An <input> strips line breaks, so multi-line strings get a textarea.
+  const multiline = typeof value === 'string' && value.includes('\n');
 
   useEffect(() => {
     if (isEditing && inputRef.current) {
@@ -20,42 +35,72 @@ export const EditableCell: React.FC<EditableCellProps> = ({ value, path, onSave 
     }
   }, [isEditing]);
 
+  // Guards against a second commit from the blur fired when the input unmounts.
+  const editingRef = useRef(false);
+
   const handleDoubleClick = () => {
+    setEditValue(toEditText(value));
+    editingRef.current = true;
     setIsEditing(true);
   };
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     setEditValue(e.target.value);
   };
 
-  const handleBlur = () => {
-    setIsEditing(false);
-    let finalValue: any = editValue;
-    
-    // 値の型を推測して変換
-    if (editValue === 'true') {
-      finalValue = true;
-    } else if (editValue === 'false') {
-      finalValue = false;
-    } else if (!isNaN(Number(editValue)) && editValue !== '') {
-      finalValue = Number(editValue);
-    } else if (editValue === '') {
-      finalValue = null;
+  const finishEditing = (commit: boolean) => {
+    if (!editingRef.current) {
+      return;
     }
-    
+    editingRef.current = false;
+    setIsEditing(false);
+    if (!commit || editValue === toEditText(value)) {
+      return;
+    }
+    const finalValue = parseEditedScalar(editValue, value);
+    if (Object.is(finalValue, value) || (finalValue === null && value === undefined)) {
+      return;
+    }
     onSave(path, finalValue);
   };
 
+  const handleBlur = () => finishEditing(true);
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') {
-      handleBlur();
+    if (e.key === 'Enter' && (!multiline || e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      finishEditing(true);
     } else if (e.key === 'Escape') {
-      setIsEditing(false);
-      setEditValue(value !== null && value !== undefined ? String(value) : '');
+      finishEditing(false);
     }
   };
 
   if (isEditing) {
+    const editorStyle: React.CSSProperties = {
+      width: '100%',
+      boxSizing: 'border-box',
+      padding: '8px',
+      border: '1px solid var(--button-background)',
+      borderRadius: '4px',
+      fontFamily: 'inherit',
+      fontSize: 'inherit',
+      backgroundColor: 'var(--panel-background)',
+      color: 'var(--text-color)'
+    };
+    if (multiline) {
+      return (
+        <textarea
+          ref={inputRef}
+          value={editValue}
+          rows={Math.min(editValue.split('\n').length + 1, 12)}
+          title="Ctrl+Enter / Cmd+Enter to save, Esc to cancel"
+          onChange={handleChange}
+          onBlur={handleBlur}
+          onKeyDown={handleKeyDown}
+          style={{ ...editorStyle, resize: 'vertical' }}
+        />
+      );
+    }
     return (
       <input
         ref={inputRef}
@@ -64,17 +109,7 @@ export const EditableCell: React.FC<EditableCellProps> = ({ value, path, onSave 
         onChange={handleChange}
         onBlur={handleBlur}
         onKeyDown={handleKeyDown}
-        style={{
-          width: '100%',
-          boxSizing: 'border-box',
-          padding: '8px',
-          border: '1px solid var(--button-background)',
-          borderRadius: '4px',
-          fontFamily: 'inherit',
-          fontSize: 'inherit',
-          backgroundColor: 'var(--panel-background)',
-          color: 'var(--text-color)'
-        }}
+        style={editorStyle}
       />
     );
   }

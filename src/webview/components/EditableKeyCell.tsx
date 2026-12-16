@@ -20,7 +20,12 @@ export const EditableKeyCell: React.FC<EditableKeyCellProps> = ({ keyName, path,
     }
   }, [isEditing]);
 
+  // Guards against a second commit from the blur fired when the input unmounts.
+  const editingRef = useRef(false);
+
   const handleDoubleClick = () => {
+    setEditValue(keyName);
+    editingRef.current = true;
     setIsEditing(true);
   };
 
@@ -28,19 +33,25 @@ export const EditableKeyCell: React.FC<EditableKeyCellProps> = ({ keyName, path,
     setEditValue(e.target.value);
   };
 
-  const handleBlur = () => {
+  const finishEditing = (commit: boolean) => {
+    if (!editingRef.current) {
+      return;
+    }
+    editingRef.current = false;
     setIsEditing(false);
-    if (editValue !== keyName && editValue.trim() !== '') {
-      onSave(path, keyName, editValue.trim());
+    const newKey = editValue.trim();
+    if (commit && newKey !== keyName && newKey !== '') {
+      onSave(path, keyName, newKey);
     }
   };
 
+  const handleBlur = () => finishEditing(true);
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter') {
-      handleBlur();
+      finishEditing(true);
     } else if (e.key === 'Escape') {
-      setIsEditing(false);
-      setEditValue(keyName);
+      finishEditing(false);
     }
   };
 

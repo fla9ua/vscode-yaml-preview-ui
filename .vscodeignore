@@ -1,0 +1,12 @@
+# Everything runtime needs is bundled into out/ by webpack.
+.github/**
+.vscode/**
+.vscode-test/**
+node_modules/**
+src/**
+test/**
+out/**/*.map
+.gitignore
+tsconfig.json
+webpack.config.js
+**/*.vsix

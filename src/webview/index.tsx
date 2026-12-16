@@ -3,6 +3,8 @@ import * as ReactDOM from 'react-dom';
 import { YamlPreview } from './components/YamlPreview';
 import { ThemeProvider } from './utils/themeContext';
 import './utils/themeStyles.css';
+import './styles/preview.css';
+import './styles/table.css';
 
 // グローバルオブジェクトのポリフィル - より堅牢な実装
 if (typeof globalThis.process === 'undefined') {
@@ -16,14 +18,12 @@ if (typeof globalThis.process === 'undefined') {
   };
 }
 
-// デバッグログ
-console.log('Webview script loaded');
-
 // グローバルに定義されている初期データを取得
 declare global {
   interface Window {
     initialData: {
       yamlContent: string;
+      documentUri: string;
     };
     acquireVsCodeApi: () => {
       postMessage: (message: any) => void;
@@ -33,29 +33,9 @@ declare global {
   }
 }
 
-// 拡張機能への準備完了メッセージ送信関数
-function notifyReady(vscode: any) {
-  setTimeout(() => {
-    try {
-      console.log('Sending ready message to extension');
-      vscode.postMessage({ command: 'ready' });
-    } catch (e) {
-      console.error('Failed to send ready message:', e);
-    }
-  }, 500);
-}
-
-// DOMContentLoadedイベントでの初期化を確保
-document.addEventListener('DOMContentLoaded', () => {
-  console.log('DOM fully loaded, initializing app');
-  initializeApp();
-});
-
-// すでにDOMがロードされている場合に備えて
 if (document.readyState === 'loading') {
-  console.log('Document is still loading, waiting for DOMContentLoaded');
+  document.addEventListener('DOMContentLoaded', initializeApp);
 } else {
-  console.log('Document already loaded, initializing immediately');
   initializeApp();
 }
 
@@ -63,10 +43,6 @@ if (document.readyState === 'loading') {
 function initializeApp() {
   // エラーハンドリングを強化
   try {
-    // デバッグログ - 初期データの確認
-    console.log('Initial data:', typeof window.initialData !== 'undefined' ? 'Available' : 'Not available');
-    console.log('VS Code API:', typeof window.acquireVsCodeApi === 'function' ? 'Available' : 'Not available');
-
     // 必要なオブジェクトがない場合は早期リターン
     if (typeof window.initialData === 'undefined') {
       console.error('initialData is not defined');
@@ -83,7 +59,11 @@ function initializeApp() {
     try {
       // VSCode APIへのアクセス
       const vscode = window.acquireVsCodeApi();
-      console.log('VS Code API acquired');
+
+      // acquireVsCodeApi() may only be called once, so error reporting lives here.
+      window.addEventListener('error', event => {
+        vscode.postMessage({ command: 'error', message: String(event.message) });
+      });
 
       // rootエレメントの存在確認
       const rootElement = document.getElementById('root');
@@ -92,7 +72,6 @@ function initializeApp() {
         return;
       }
 
-      console.log('Root element found, rendering React component');
       
       // Reactコンポーネントのレンダリング
       ReactDOM.render(
@@ -100,33 +79,14 @@ function initializeApp() {
           <ThemeProvider>
           <YamlPreview
             initialContent={window.initialData.yamlContent}
+            initialUri={window.initialData.documentUri}
             vscodeApi={vscode}
           />
           </ThemeProvider>
         </React.StrictMode>,
         rootElement
       );
-      console.log('React component rendered');
 
-      // VSCodeに準備完了を通知
-      notifyReady(vscode);
-
-      // VSCodeからのメッセージハンドリング
-      window.addEventListener('message', event => {
-        const message = event.data;
-        console.log('Received message in webview:', message);
-        
-        // コンテンツの更新メッセージを受け取った場合
-        if (message.command === 'updateContent') {
-          console.log('Updating YAML content via custom event');
-          // Reactコンポーネントのstate更新はコンポーネント内で行う
-          // カスタムイベントを発火して通知
-          const customEvent = new CustomEvent('yaml-content-update', {
-            detail: { content: message.content }
-          });
-          window.dispatchEvent(customEvent);
-        }
-      });
     } catch (error) {
       console.error('Error initializing webview:', error);
       document.getElementById('root')!.innerHTML = `<div class="error-message">初期化エラー: ${error}</div>`;
