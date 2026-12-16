@@ -12,6 +12,7 @@ interface TableViewProps {
     setState: (state: any) => void;
   };
   yamlContent: string;
+  documentUri: string;
 }
 
 interface NestedTableProps {
@@ -24,7 +25,7 @@ interface NestedTableProps {
 
 // コンポーネント定義を削除（外部からインポートされたものを使用）
 
-export const TableView: React.FC<TableViewProps> = ({ data, vscodeApi, yamlContent }) => {
+export const TableView: React.FC<TableViewProps> = ({ data, vscodeApi, yamlContent, documentUri }) => {
   // データが無効な場合の表示
   if (data === null || data === undefined) {
     return <div className="table-view-empty">No valid data to display</div>;
@@ -33,6 +34,15 @@ export const TableView: React.FC<TableViewProps> = ({ data, vscodeApi, yamlConte
   // 保存状態の管理
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // The last YAML sent for saving that the preview has not caught up with yet.
+  // The next edit is built on it, so a quick second edit cannot undo the first.
+  const pendingRef = useRef<{ uri: string; yaml: string } | null>(null);
+
+  useEffect(() => {
+    if (pendingRef.current && (pendingRef.current.yaml === yamlContent || pendingRef.current.uri !== documentUri)) {
+      pendingRef.current = null;
+    }
+  }, [yamlContent, documentUri]);
   
   // VSCodeからのメッセージを処理
   useEffect(() => {
@@ -45,6 +55,8 @@ export const TableView: React.FC<TableViewProps> = ({ data, vscodeApi, yamlConte
         setIsSaving(false);
         
         if (!message.success) {
+          // Later edits were built on the rejected one; start again from the file.
+          pendingRef.current = null;
           setSaveError(message.error || 'Failed to save changes');
           setTimeout(() => setSaveError(null), 5000); // 5秒後にエラーメッセージを消す
         }
@@ -82,15 +94,18 @@ export const TableView: React.FC<TableViewProps> = ({ data, vscodeApi, yamlConte
     };
   }, [isSaving]);
 
-  const sendUpdate = (buildYaml: () => string, label: string) => {
+  const sendUpdate = (buildYaml: (base: string) => string, label: string) => {
     try {
-      const updatedYaml = buildYaml();
-      if (updatedYaml === yamlContent) {
+      const pending = pendingRef.current;
+      const base = pending && pending.uri === documentUri ? pending.yaml : yamlContent;
+      const updatedYaml = buildYaml(base);
+      if (updatedYaml === base) {
         return;
       }
+      pendingRef.current = { uri: documentUri, yaml: updatedYaml };
       setIsSaving(true);
       setSaveError(null);
-      vscodeApi.postMessage({ command: 'updateYaml', content: updatedYaml });
+      vscodeApi.postMessage({ command: 'updateYaml', content: updatedYaml, base, uri: documentUri });
     } catch (err) {
       console.error(`Failed to update YAML ${label}:`, err);
       setIsSaving(false);
@@ -100,11 +115,11 @@ export const TableView: React.FC<TableViewProps> = ({ data, vscodeApi, yamlConte
   };
 
   const updateYamlKey = (path: string[], oldKey: string, newKey: string) => {
-    sendUpdate(() => renameYamlKey(yamlContent, path, oldKey, newKey), 'key');
+    sendUpdate(base => renameYamlKey(base, path, oldKey, newKey), 'key');
   };
 
   const updateYamlValue = (path: string[], newValue: any) => {
-    sendUpdate(() => setYamlValue(yamlContent, path, newValue), 'value');
+    sendUpdate(base => setYamlValue(base, path, newValue), 'value');
   };
 
   return (

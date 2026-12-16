@@ -24,6 +24,7 @@ declare global {
   interface Window {
     initialData: {
       yamlContent: string;
+      documentUri: string;
     };
     acquireVsCodeApi: () => {
       postMessage: (message: any) => void;
@@ -93,6 +94,7 @@ function initializeApp() {
           <ThemeProvider>
           <YamlPreview
             initialContent={window.initialData.yamlContent}
+            initialUri={window.initialData.documentUri}
             vscodeApi={vscode}
           />
           </ThemeProvider>

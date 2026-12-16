@@ -50,7 +50,7 @@ export function activate(context: vscode.ExtensionContext) {
     if (currentPanel) {
       console.log('Reusing existing panel');
       currentPanel.reveal(vscode.ViewColumn.Beside);
-      updateWebview(currentPanel, yamlContent);
+      updateWebview(currentPanel, editor.document);
     } else {
       // Create a new Webview panel
       console.log('Creating new panel');
@@ -72,7 +72,7 @@ export function activate(context: vscode.ExtensionContext) {
         console.log('Panel created successfully');
 
         // Set Webview content
-        setupWebview(currentPanel, context, yamlContent);
+        setupWebview(currentPanel, context, editor.document);
 
         // Handle panel close event
         currentPanel.onDidDispose(
@@ -94,7 +94,7 @@ export function activate(context: vscode.ExtensionContext) {
   vscode.workspace.onDidChangeTextDocument(event => {
     if (currentPanel && currentEditor && event.document === currentEditor.document) {
       console.log('Document changed, updating preview');
-      updateWebview(currentPanel, event.document.getText());
+      updateWebview(currentPanel, event.document);
     }
   });
 
@@ -104,7 +104,7 @@ export function activate(context: vscode.ExtensionContext) {
       console.log('Editor changed to YAML file');
       currentEditor = editor;
       if (currentPanel) {
-        updateWebview(currentPanel, editor.document.getText());
+        updateWebview(currentPanel, editor.document);
       }
     }
   });
@@ -113,7 +113,7 @@ export function activate(context: vscode.ExtensionContext) {
 }
 
 // Initialize Webview
-function setupWebview(panel: vscode.WebviewPanel, context: vscode.ExtensionContext, yamlContent: string) {
+function setupWebview(panel: vscode.WebviewPanel, context: vscode.ExtensionContext, document: vscode.TextDocument) {
   // Get path to webview.js
   try {
     const scriptPath = panel.webview.asWebviewUri(
@@ -122,7 +122,7 @@ function setupWebview(panel: vscode.WebviewPanel, context: vscode.ExtensionConte
     console.log('Script path:', scriptPath.toString());
 
     // Generate HTML
-    panel.webview.html = getWebviewContent(panel.webview, scriptPath, yamlContent);
+    panel.webview.html = getWebviewContent(panel.webview, scriptPath, document);
     console.log('Webview HTML has been set');
 
     // Register event handler to process messages from Webview
@@ -140,9 +140,15 @@ function setupWebview(panel: vscode.WebviewPanel, context: vscode.ExtensionConte
 }
 
 // Update Webview content
-function updateWebview(panel: vscode.WebviewPanel, yamlContent: string) {
+// The URI travels with the content so that edits made in the webview are
+// written back to the document they were made against.
+function updateWebview(panel: vscode.WebviewPanel, document: vscode.TextDocument) {
   console.log('Posting message to update webview content');
-  panel.webview.postMessage({ command: 'updateContent', content: yamlContent });
+  panel.webview.postMessage({
+    command: 'updateContent',
+    content: document.getText(),
+    uri: document.uri.toString()
+  });
 }
 
 // Helper function to confirm message sending to Webview
@@ -182,6 +188,52 @@ function generateExportFilename(extension: string): string {
   return `${year}${month}${day}_${hours}${minutes}${seconds}_export.${extension}`;
 }
 
+let updateQueue: Promise<void> = Promise.resolve();
+
+// Write an edit from the webview. The edit names the document it was made
+// against and the text it was built from; it is applied only if that document
+// still holds exactly that text, so it can never land on another file or undo
+// a change made in the meantime.
+async function applyYamlUpdate(panel: vscode.WebviewPanel, message: any): Promise<void> {
+  const fail = (error: string) => {
+    vscode.window.showErrorMessage('Failed to update YAML: ' + error);
+    sendMessageToWebview(panel, { command: 'saveComplete', success: false, error });
+  };
+
+  if (typeof message.content !== 'string' || typeof message.base !== 'string' || typeof message.uri !== 'string') {
+    fail('invalid update message.');
+    return;
+  }
+  const document = vscode.workspace.textDocuments.find(d => d.uri.toString() === message.uri);
+  if (!document || document.isClosed) {
+    fail('the edited document is no longer open.');
+    return;
+  }
+  if (document.getText() !== message.base) {
+    fail('the file changed before the edit could be saved. The edit was not applied; please try again.');
+    return;
+  }
+
+  try {
+    const fullRange = new vscode.Range(
+      new vscode.Position(0, 0),
+      document.lineAt(document.lineCount - 1).range.end
+    );
+    const edit = new vscode.WorkspaceEdit();
+    edit.replace(document.uri, fullRange, message.content);
+    if (!(await vscode.workspace.applyEdit(edit))) {
+      throw new Error('Edit was rejected');
+    }
+    if (!(await document.save())) {
+      throw new Error('Save failed');
+    }
+    sendMessageToWebview(panel, { command: 'saveComplete', success: true });
+  } catch (err) {
+    console.error('Failed to update YAML:', err);
+    fail(String(err));
+  }
+}
+
 // Event handler to process messages from Webview
 async function handleWebviewMessage(panel: vscode.WebviewPanel, message: any) {
   console.log('Received message from webview:', message.command);
@@ -191,44 +243,14 @@ async function handleWebviewMessage(panel: vscode.WebviewPanel, message: any) {
       console.log('Webview ready notification received');
       break;
     
-    case 'updateYaml': {
-      // Always write to the document being previewed, never whichever editor happens to be active.
-      const document = currentEditor?.document;
-      if (!document || document.isClosed || typeof message.content !== 'string') {
-        vscode.window.showErrorMessage('Failed to update YAML: the previewed document is no longer open.');
-        sendMessageToWebview(panel, {
-          command: 'saveComplete',
-          success: false,
-          error: 'Previewed document is not open'
-        });
-        return;
-      }
-
-      try {
-        const fullRange = new vscode.Range(
-          new vscode.Position(0, 0),
-          document.lineAt(document.lineCount - 1).range.end
-        );
-        const edit = new vscode.WorkspaceEdit();
-        edit.replace(document.uri, fullRange, message.content);
-        if (!(await vscode.workspace.applyEdit(edit))) {
-          throw new Error('Edit was rejected');
-        }
-        if (!(await document.save())) {
-          throw new Error('Save failed');
-        }
-        sendMessageToWebview(panel, { command: 'saveComplete', success: true });
-      } catch (err) {
-        console.error('Failed to update YAML:', err);
-        vscode.window.showErrorMessage('Failed to update YAML: ' + String(err));
-        sendMessageToWebview(panel, {
-          command: 'saveComplete',
-          success: false,
-          error: String(err)
-        });
-      }
+    case 'updateYaml':
+      // Apply edits one at a time, in the order the webview sent them.
+      updateQueue = updateQueue
+        .then(() => applyYamlUpdate(panel, message))
+        .catch(err => console.error('Failed to update YAML:', err));
+      await updateQueue;
       break;
-    }
+
     case 'exportAs':
       // Export to various formats
       if (message.content === undefined || message.content === null) {
@@ -898,10 +920,13 @@ async function exportAsPng(panel: vscode.WebviewPanel, _jsonData: any, _yamlCont
 }
 
 // Generate HTML to display in Webview
-function getWebviewContent(webview: vscode.Webview, scriptUri: vscode.Uri, yamlContent: string) {
+function getWebviewContent(webview: vscode.Webview, scriptUri: vscode.Uri, document: vscode.TextDocument) {
   const nonce = crypto.randomBytes(16).toString('base64');
   // Escape '<' so YAML containing "</script>" cannot break out of the inline script.
-  const initialData = JSON.stringify({ yamlContent }).replace(/</g, '\\u003c');
+  const initialData = JSON.stringify({
+    yamlContent: document.getText(),
+    documentUri: document.uri.toString()
+  }).replace(/</g, '\\u003c');
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
