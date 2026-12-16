@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useState, useRef, useEffect } from 'react';
-import * as jsYaml from 'js-yaml';
+import { renameYamlKey, setYamlValue } from '../utils/yamlEdit';
 import { EditableKeyCell } from './EditableKeyCell';
 import { EditableCell } from './EditableCell';
 
@@ -82,215 +82,29 @@ export const TableView: React.FC<TableViewProps> = ({ data, vscodeApi, yamlConte
     };
   }, [isSaving]);
 
-  // キーを変更する関数
-  const updateYamlKey = (path: string[], oldKey: string, newKey: string) => {
+  const sendUpdate = (buildYaml: () => string, label: string) => {
     try {
+      const updatedYaml = buildYaml();
+      if (updatedYaml === yamlContent) {
+        return;
+      }
       setIsSaving(true);
       setSaveError(null);
-      
-      // YAMLをJavaScriptオブジェクトに変換
-      const yamlObj = jsYaml.load(yamlContent) as Record<string, any>;
-      
-      // 最上位レベルのキーを変更する場合の特別処理
-      if (path.length === 0) {
-        if (!(oldKey in yamlObj)) {
-          setIsSaving(false);
-          return; // キーが存在しない場合は何もしない
-        }
-        
-        // 元のオブジェクトの順序を維持するための新しいオブジェクトを作成
-        const newObj: any = {};
-        
-        // 元のオブジェクトのキーを順番に処理し、変更するキーの場合は新しいキーで追加
-        Object.keys(yamlObj).forEach(key => {
-          if (key === oldKey) {
-            newObj[newKey] = yamlObj[key];
-          } else {
-            newObj[key] = yamlObj[key];
-          }
-        });
-        
-        // 更新されたオブジェクトをYAMLに変換
-        const updatedYaml = jsYaml.dump(newObj, { 
-          lineWidth: -1, 
-          noRefs: true, 
-          sortKeys: false 
-        });
-        
-        console.log(`Sending top-level key update from ${oldKey} to ${newKey}`);
-        
-        // VSCodeに更新を通知
-        try {
-          // 1. VSCode API を使用
-          vscodeApi.postMessage({
-            command: 'updateYaml',
-            content: updatedYaml
-          });
-          console.log('updateYaml message sent for top-level key update via vscodeApi');
-          
-          // 2. カスタムイベントも発行
-          const customEvent = new CustomEvent('yaml-editor-update', {
-            detail: {
-              command: 'updateYaml',
-              content: updatedYaml
-            }
-          });
-          window.dispatchEvent(customEvent);
-          console.log('Custom event dispatched for top-level key update');
-        } catch (err) {
-          console.error('Error sending update:', err);
-          setIsSaving(false);
-          setSaveError('Error sending update: ' + String(err));
-        }
-        
-        return;
-      }
-      
-      // ネストされたオブジェクトの場合
-      let parent: any = yamlObj;
-      let current = parent;
-      
-      // 親オブジェクトまでたどる
-      for (let i = 0; i < path.length - 1; i++) {
-        if (current[path[i]] === undefined) {
-          setIsSaving(false);
-          return; // パスが存在しない場合は何もしない
-        }
-        current = current[path[i]];
-      }
-      
-      // 最後の親オブジェクト内のターゲットオブジェクト
-      const parentKey = path[path.length - 1];
-      const targetObj = current[parentKey];
-      
-      // ターゲットがオブジェクトでない場合や、oldKeyが存在しない場合は処理終了
-      if (typeof targetObj !== 'object' || targetObj === null || !(oldKey in targetObj)) {
-        setIsSaving(false);
-        return;
-      }
-      
-      // キーの順序を維持するための新しいオブジェクトを作成
-      const newObj: any = {};
-      
-      // 元のオブジェクトのキーを順番に処理し、変更するキーの場合は新しいキーで追加
-      Object.keys(targetObj).forEach(key => {
-        if (key === oldKey) {
-          newObj[newKey] = targetObj[key];
-        } else {
-          newObj[key] = targetObj[key];
-        }
-      });
-      
-      // 親オブジェクト内のターゲットを更新
-      current[parentKey] = newObj;
-      
-      // 更新されたオブジェクトをYAMLに変換
-      const updatedYaml = jsYaml.dump(yamlObj, { 
-        lineWidth: -1, 
-        noRefs: true, 
-        sortKeys: false 
-      });
-      
-      console.log(`Sending key update from ${oldKey} to ${newKey} at path: ${path.join('.')}`);
-      
-      // VSCodeに更新を通知
-      try {
-        // 1. VSCode API を使用
-        vscodeApi.postMessage({
-          command: 'updateYaml',
-          content: updatedYaml
-        });
-        console.log('updateYaml message sent for key update via vscodeApi');
-        
-        // 2. カスタムイベントも発行
-        const customEvent = new CustomEvent('yaml-editor-update', {
-          detail: {
-            command: 'updateYaml',
-            content: updatedYaml
-          }
-        });
-        window.dispatchEvent(customEvent);
-        console.log('Custom event dispatched for key update');
-      } catch (err) {
-        console.error('Error sending update:', err);
-        setIsSaving(false);
-        setSaveError('Error sending update: ' + String(err));
-      }
-      
+      vscodeApi.postMessage({ command: 'updateYaml', content: updatedYaml });
     } catch (err) {
-      console.error('Failed to update YAML key:', err);
+      console.error(`Failed to update YAML ${label}:`, err);
       setIsSaving(false);
-      setSaveError('Failed to update key: ' + String(err));
+      setSaveError(`Failed to update ${label}: ` + String(err));
       setTimeout(() => setSaveError(null), 5000);
     }
   };
 
-  // YAMLオブジェクトの特定のパスの値を更新する関数
+  const updateYamlKey = (path: string[], oldKey: string, newKey: string) => {
+    sendUpdate(() => renameYamlKey(yamlContent, path, oldKey, newKey), 'key');
+  };
+
   const updateYamlValue = (path: string[], newValue: any) => {
-    try {
-      setIsSaving(true);
-      setSaveError(null);
-      
-      // YAMLをJavaScriptオブジェクトに変換
-      const yamlObj = jsYaml.load(yamlContent) as Record<string, any>;
-      
-      // オブジェクトのネストされたパスを更新
-      let current: any = yamlObj;
-      for (let i = 0; i < path.length - 1; i++) {
-        if (current[path[i]] === undefined) {
-          current[path[i]] = {};
-        }
-        current = current[path[i]];
-      }
-      
-      // 最後のプロパティを更新
-      const lastKey = path[path.length - 1];
-      if (lastKey !== undefined) {
-        current[lastKey] = newValue;
-      }
-      
-      // 更新されたオブジェクトをYAMLに変換
-      const updatedYaml = jsYaml.dump(yamlObj, { 
-        lineWidth: -1, // 行の折り返しなし
-        noRefs: true, // 循環参照の処理
-        sortKeys: false // キーの順序を保持
-      });
-      
-      console.log(`Sending value update at path: ${path.join('.')}`);
-      
-      // 更新の前に既存のエラーをクリア
-      setSaveError(null);
-      
-      // VSCodeに更新を通知 - 両方の方法で通信を試みる
-      try {
-        // 1. VSCode API を使用
-        vscodeApi.postMessage({
-          command: 'updateYaml',
-          content: updatedYaml
-        });
-        console.log('updateYaml message sent for value update via vscodeApi');
-        
-        // 2. カスタムイベントも発行（代替手段）
-        const customEvent = new CustomEvent('yaml-editor-update', {
-          detail: {
-            command: 'updateYaml',
-            content: updatedYaml
-          }
-        });
-        window.dispatchEvent(customEvent);
-        console.log('Custom event dispatched for value update');
-      } catch (err) {
-        console.error('Error sending update:', err);
-        setIsSaving(false);
-        setSaveError('Error sending update: ' + String(err));
-      }
-      
-    } catch (err) {
-      console.error('Failed to update YAML:', err);
-      setIsSaving(false);
-      setSaveError('Failed to update value: ' + String(err));
-      setTimeout(() => setSaveError(null), 5000);
-    }
+    sendUpdate(() => setYamlValue(yamlContent, path, newValue), 'value');
   };
 
   return (

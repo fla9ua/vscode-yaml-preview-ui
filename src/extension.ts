@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
+import * as crypto from 'crypto';
 
 // Import modules for export functionality
 // Note: These modules work in Node.js environment but not in Webview
@@ -121,34 +122,8 @@ function setupWebview(panel: vscode.WebviewPanel, context: vscode.ExtensionConte
     console.log('Script path:', scriptPath.toString());
 
     // Generate HTML
-    panel.webview.html = getWebviewContent(scriptPath, yamlContent);
+    panel.webview.html = getWebviewContent(panel.webview, scriptPath, yamlContent);
     console.log('Webview HTML has been set');
-
-    // Add script with custom event listeners
-    const customEventCode = `
-      <script>
-        // Set up custom event listeners
-        window.addEventListener('yaml-editor-update', function(event) {
-          const detail = event.detail;
-          console.log('Custom event received:', detail.command);
-          if (detail.command === 'updateYaml' && window.acquireVsCodeApi) {
-            try {
-              const vscode = window.acquireVsCodeApi();
-              vscode.postMessage(detail);
-              console.log('Forwarded message via acquireVsCodeApi');
-            } catch (e) {
-              console.error('Failed to forward message:', e);
-            }
-          }
-        });
-        console.log('Custom event listener installed');
-      </script>
-    `;
-
-    // Update HTML with inserted script
-    let htmlContent = panel.webview.html;
-    htmlContent = htmlContent.replace('</body>', `${customEventCode}</body>`);
-    panel.webview.html = htmlContent;
 
     // Register event handler to process messages from Webview
     panel.webview.onDidReceiveMessage(
@@ -216,114 +191,47 @@ async function handleWebviewMessage(panel: vscode.WebviewPanel, message: any) {
       console.log('Webview ready notification received');
       break;
     
-    case 'updateYaml':
-      // Get currently open editor (check current active editor and currentEditor)
-      const editor = vscode.window.activeTextEditor || currentEditor;
-      
-      if (!editor || !message.content) {
-        console.error('No active editor or content for YAML update');
-        // If editor cannot be found, show error to user
-        vscode.window.showErrorMessage('Failed to update YAML: Editor not found. Please do not close the editor while editing YAML.');
-        sendMessageToWebview(panel, { 
-          command: 'saveComplete', 
+    case 'updateYaml': {
+      // Always write to the document being previewed, never whichever editor happens to be active.
+      const document = currentEditor?.document;
+      if (!document || document.isClosed || typeof message.content !== 'string') {
+        vscode.window.showErrorMessage('Failed to update YAML: the previewed document is no longer open.');
+        sendMessageToWebview(panel, {
+          command: 'saveComplete',
           success: false,
-          error: 'Failed to update YAML: Editor not found'
+          error: 'Previewed document is not open'
         });
         return;
       }
-      
-      // Check if editor is not a YAML file
-      if (editor.document.languageId !== 'yaml' && !editor.document.fileName.endsWith('.yml')) {
-        console.error('Active editor is not a YAML file');
-        vscode.window.showErrorMessage('Failed to update YAML: Active editor is not a YAML file.');
-        sendMessageToWebview(panel, { 
-          command: 'saveComplete', 
-          success: false,
-          error: 'Failed to update YAML: Active editor is not a YAML file'
-        });
-        return;
-      }
-      
+
       try {
-        console.log('Updating YAML in editor...');
-        
-        // Update entire file
         const fullRange = new vscode.Range(
           new vscode.Position(0, 0),
-          editor.document.lineAt(editor.document.lineCount - 1).range.end
+          document.lineAt(document.lineCount - 1).range.end
         );
-        
-        // Perform edit
-        editor.edit((editBuilder: vscode.TextEditorEdit) => {
-          console.log('Replacing content in editor...');
-          editBuilder.replace(fullRange, message.content);
-        }).then((success: boolean) => {
-          if (success) {
-            console.log('Edit successful, saving file...');
-            // Explicitly save changes
-            try {
-              // Set timeout to ensure changes are reflected before saving
-              setTimeout(() => {
-                vscode.commands.executeCommand('workbench.action.files.save')
-                  .then(() => {
-                    console.log('YAML content saved successfully');
-                    // Notify save success
-                    sendMessageToWebview(panel, { 
-                      command: 'saveComplete', 
-                      success: true 
-                    });
-                  }, (err) => {
-                    // Error handling
-                    console.error('Error saving file:', err);
-                    vscode.window.showErrorMessage('Failed to save YAML changes. Please try again.');
-                    sendMessageToWebview(panel, { 
-                      command: 'saveComplete', 
-                      success: false,
-                      error: 'Save failed'
-                    });
-                  });
-              }, 100); // Wait 100ms
-            } catch (err) {
-              console.error('Exception during save operation:', err);
-              vscode.window.showErrorMessage('Failed to save YAML changes: ' + String(err));
-              sendMessageToWebview(panel, { 
-                command: 'saveComplete', 
-                success: false,
-                error: String(err)
-              });
-            }
-          } else {
-            console.error('Failed to update YAML content');
-            vscode.window.showErrorMessage('Failed to update YAML content. Please try again.');
-            sendMessageToWebview(panel, { 
-              command: 'saveComplete', 
-              success: false,
-              error: 'Edit failed'
-            });
-          }
-        }, (err: any) => {
-          // Error handling for edit operation
-          console.error('Exception during edit operation:', err);
-          vscode.window.showErrorMessage('Failed to update YAML: ' + String(err));
-          sendMessageToWebview(panel, { 
-            command: 'saveComplete', 
-            success: false,
-            error: 'Edit operation failed: ' + String(err)
-          });
-        });
+        const edit = new vscode.WorkspaceEdit();
+        edit.replace(document.uri, fullRange, message.content);
+        if (!(await vscode.workspace.applyEdit(edit))) {
+          throw new Error('Edit was rejected');
+        }
+        if (!(await document.save())) {
+          throw new Error('Save failed');
+        }
+        sendMessageToWebview(panel, { command: 'saveComplete', success: true });
       } catch (err) {
-        console.error('Exception processing updateYaml message:', err);
+        console.error('Failed to update YAML:', err);
         vscode.window.showErrorMessage('Failed to update YAML: ' + String(err));
-        sendMessageToWebview(panel, { 
-          command: 'saveComplete', 
+        sendMessageToWebview(panel, {
+          command: 'saveComplete',
           success: false,
-          error: 'YAML processing error: ' + String(err)
+          error: String(err)
         });
       }
       break;
+    }
     case 'exportAs':
       // Export to various formats
-      if (!message.content) {
+      if (message.content === undefined || message.content === null) {
         console.error('No content for export');
         sendMessageToWebview(panel, {
           command: 'exportComplete',
@@ -339,11 +247,11 @@ async function handleWebviewMessage(panel: vscode.WebviewPanel, message: any) {
         let exportContent: string | Buffer;
         let fileExtension: string;
         const format = message.format as string;
-        const jsonData = JSON.parse(message.content);
+        const jsonData = message.content;
 
         switch (format) {
           case 'json':
-            exportContent = message.content;
+            exportContent = JSON.stringify(jsonData, null, 2);
             fileExtension = 'json';
             break;
           case 'xml':
@@ -840,6 +748,7 @@ async function exportAsPng(panel: vscode.WebviewPanel, _jsonData: any, _yamlCont
     // Cannot directly get HTML from WebView, so use messaging
     return new Promise<void>((resolve, reject) => {
       let htmlSnapshotTimeout: NodeJS.Timeout | null = null;
+      let captureListener: vscode.Disposable | undefined;
       
       // Handler for screenshot capture
       const captureHandler = async (message: any) => {
@@ -850,8 +759,7 @@ async function exportAsPng(panel: vscode.WebviewPanel, _jsonData: any, _yamlCont
             htmlSnapshotTimeout = null;
           }
           
-          // Remove message handler
-          panel.webview.onDidReceiveMessage(() => {}, undefined, []);
+          captureListener?.dispose();
           
           try {
             // Get HTML snapshot
@@ -958,7 +866,7 @@ async function exportAsPng(panel: vscode.WebviewPanel, _jsonData: any, _yamlCont
       };
       
       // Register event handler to process messages from Webview
-      panel.webview.onDidReceiveMessage(captureHandler);
+      captureListener = panel.webview.onDidReceiveMessage(captureHandler);
       
       // Notify Webview for screenshot preparation
       panel.webview.postMessage({ command: 'captureHtmlSnapshot' });
@@ -966,6 +874,7 @@ async function exportAsPng(panel: vscode.WebviewPanel, _jsonData: any, _yamlCont
       // Set 10-second timeout
       htmlSnapshotTimeout = setTimeout(() => {
         console.error('Timeout waiting for HTML snapshot from WebView');
+        captureListener?.dispose();
         sendMessageToWebview(panel, {
           command: 'exportComplete',
           success: false,
@@ -989,14 +898,16 @@ async function exportAsPng(panel: vscode.WebviewPanel, _jsonData: any, _yamlCont
 }
 
 // Generate HTML to display in Webview
-function getWebviewContent(scriptUri: vscode.Uri, yamlContent: string) {
-  console.log('Generating webview HTML');
+function getWebviewContent(webview: vscode.Webview, scriptUri: vscode.Uri, yamlContent: string) {
+  const nonce = crypto.randomBytes(16).toString('base64');
+  // Escape '<' so YAML containing "</script>" cannot break out of the inline script.
+  const initialData = JSON.stringify({ yamlContent }).replace(/</g, '\\u003c');
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src vscode-resource: https:; script-src 'unsafe-inline' 'unsafe-eval' vscode-resource:; style-src 'unsafe-inline' vscode-resource:;">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} https: data:; script-src 'nonce-${nonce}' ${webview.cspSource}; style-src 'unsafe-inline' ${webview.cspSource};">
     <title>YAML Preview</title>
     <style>
       body {
@@ -1063,33 +974,10 @@ function getWebviewContent(scriptUri: vscode.Uri, yamlContent: string) {
 </head>
 <body>
     <div id="root">Loading YAML Preview...</div>
-    <script>
-      // Add error handling
-      window.onerror = function(message, source, lineno, colno, error) {
-        console.error('Error in webview:', message, 'at', source, lineno, colno, error);
-        if (window.acquireVsCodeApi) {
-          try {
-            const vscode = window.acquireVsCodeApi();
-            vscode.postMessage({
-              command: 'error',
-              message: message
-            });
-          } catch (e) {
-            console.error('Failed to report error to extension:', e);
-          }
-        }
-        return false;
-      };
-
-      // Initial data setup
-      try {
-        window.initialData = ${JSON.stringify({ yamlContent })};
-        console.log('Webview initialized with data length:', ${yamlContent.length});
-      } catch (e) {
-        console.error('Failed to initialize data:', e);
-      }
+    <script nonce="${nonce}">
+      window.initialData = ${initialData};
     </script>
-    <script src="${scriptUri}"></script>
+    <script nonce="${nonce}" src="${scriptUri}"></script>
 </body>
 </html>`;
 }

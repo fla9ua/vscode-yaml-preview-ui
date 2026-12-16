@@ -216,27 +216,8 @@ const YamlPreviewInner: React.FC<YamlPreviewProps> = ({ initialContent, vscodeAp
       console.error('Window event listener is not available');
     }
 
-    // Handle content updates from VSCode (custom event)
-    const handleContentUpdate = (event: CustomEvent) => {
-      const detail = event.detail;
-      console.log('YamlPreview: Received content update event:', detail);
-      
-      if (detail.command === 'updateYaml' && detail.content) {
-        // Send updated YAML back to VS Code
-        vscodeApi.postMessage({
-          command: 'updateYaml',
-          content: detail.content
-        });
-        setCommunicationStatus('Saving...');
-      }
-    };
-
-    // Add custom event listener
-    window.addEventListener('yaml-editor-update', handleContentUpdate as EventListener);
-    
     return () => {
       window.removeEventListener('message', handleVSCodeMessage);
-      window.removeEventListener('yaml-editor-update', handleContentUpdate as EventListener);
     };
   }, [vscodeApi]);
 

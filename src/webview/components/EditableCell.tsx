@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { useState, useRef, useEffect } from 'react';
+import { parseEditedScalar } from '../utils/yamlEdit';
 
 interface EditableCellProps {
   value: any;
@@ -20,7 +21,12 @@ export const EditableCell: React.FC<EditableCellProps> = ({ value, path, onSave 
     }
   }, [isEditing]);
 
+  // Guards against a second commit from the blur fired when the input unmounts.
+  const editingRef = useRef(false);
+
   const handleDoubleClick = () => {
+    setEditValue(value !== null && value !== undefined ? String(value) : '');
+    editingRef.current = true;
     setIsEditing(true);
   };
 
@@ -28,30 +34,29 @@ export const EditableCell: React.FC<EditableCellProps> = ({ value, path, onSave 
     setEditValue(e.target.value);
   };
 
-  const handleBlur = () => {
-    setIsEditing(false);
-    let finalValue: any = editValue;
-    
-    // 値の型を推測して変換
-    if (editValue === 'true') {
-      finalValue = true;
-    } else if (editValue === 'false') {
-      finalValue = false;
-    } else if (!isNaN(Number(editValue)) && editValue !== '') {
-      finalValue = Number(editValue);
-    } else if (editValue === '') {
-      finalValue = null;
+  const finishEditing = (commit: boolean) => {
+    if (!editingRef.current) {
+      return;
     }
-    
+    editingRef.current = false;
+    setIsEditing(false);
+    if (!commit) {
+      return;
+    }
+    const finalValue = parseEditedScalar(editValue, value);
+    if (finalValue === value || (finalValue === null && value === undefined)) {
+      return;
+    }
     onSave(path, finalValue);
   };
 
+  const handleBlur = () => finishEditing(true);
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter') {
-      handleBlur();
+      finishEditing(true);
     } else if (e.key === 'Escape') {
-      setIsEditing(false);
-      setEditValue(value !== null && value !== undefined ? String(value) : '');
+      finishEditing(false);
     }
   };
 

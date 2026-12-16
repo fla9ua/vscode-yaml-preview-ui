@@ -33,18 +33,6 @@ declare global {
   }
 }
 
-// 拡張機能への準備完了メッセージ送信関数
-function notifyReady(vscode: any) {
-  setTimeout(() => {
-    try {
-      console.log('Sending ready message to extension');
-      vscode.postMessage({ command: 'ready' });
-    } catch (e) {
-      console.error('Failed to send ready message:', e);
-    }
-  }, 500);
-}
-
 // DOMContentLoadedイベントでの初期化を確保
 document.addEventListener('DOMContentLoaded', () => {
   console.log('DOM fully loaded, initializing app');
@@ -85,6 +73,11 @@ function initializeApp() {
       const vscode = window.acquireVsCodeApi();
       console.log('VS Code API acquired');
 
+      // acquireVsCodeApi() may only be called once, so error reporting lives here.
+      window.addEventListener('error', event => {
+        vscode.postMessage({ command: 'error', message: String(event.message) });
+      });
+
       // rootエレメントの存在確認
       const rootElement = document.getElementById('root');
       if (!rootElement) {
@@ -108,25 +101,6 @@ function initializeApp() {
       );
       console.log('React component rendered');
 
-      // VSCodeに準備完了を通知
-      notifyReady(vscode);
-
-      // VSCodeからのメッセージハンドリング
-      window.addEventListener('message', event => {
-        const message = event.data;
-        console.log('Received message in webview:', message);
-        
-        // コンテンツの更新メッセージを受け取った場合
-        if (message.command === 'updateContent') {
-          console.log('Updating YAML content via custom event');
-          // Reactコンポーネントのstate更新はコンポーネント内で行う
-          // カスタムイベントを発火して通知
-          const customEvent = new CustomEvent('yaml-content-update', {
-            detail: { content: message.content }
-          });
-          window.dispatchEvent(customEvent);
-        }
-      });
     } catch (error) {
       console.error('Error initializing webview:', error);
       document.getElementById('root')!.innerHTML = `<div class="error-message">初期化エラー: ${error}</div>`;
