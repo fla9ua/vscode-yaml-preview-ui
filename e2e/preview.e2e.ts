@@ -122,7 +122,7 @@ describe('YAML Preview UI', function () {
     await waitForFile(file, c => c.includes('renamed-app'), 'Edit was not written to the file');
     assert.strictEqual(
       fs.readFileSync(file, 'utf8'),
-      FIXTURE.replace('name: my-app   # inline comment', 'name: renamed-app # inline comment')
+      FIXTURE.replace('name: my-app   # inline comment', 'name: renamed-app   # inline comment')
     );
   });
 
