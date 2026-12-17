@@ -60,10 +60,13 @@
     "package": "webpack --mode production --devtool hidden-source-map",
     "vsix": "vsce package",
     "lint": "eslint src --ext ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "e2e:build": "tsc -p tsconfig.e2e.json",
+    "e2e": "npm run e2e:build && extest setup-and-run \"out-e2e/*.e2e.js\" --storage .vscode-test --extensions_dir .vscode-test/extensions --code_settings e2e/settings.json --mocha_config e2e/.mocharc.json"
   },
   "devDependencies": {
     "@types/glob": "^7.1.3",
+    "@types/mocha": "^10.0.10",
     "@types/node": "^20.19.43",
     "@types/react": "^17.0.0",
     "@types/react-dom": "^17.0.0",
@@ -76,11 +79,13 @@
     "eslint": "^7.19.0",
     "glob": "^7.1.6",
     "jsdom": "^25.0.1",
+    "mocha": "^11.8.0",
     "process": "^0.11.10",
     "style-loader": "^3.3.1",
     "ts-loader": "^9.2.6",
     "typescript": "^4.1.3",
     "vitest": "^3.2.7",
+    "vscode-extension-tester": "^8.32.0",
     "webpack": "^5.64.1",
     "webpack-cli": "^4.9.1"
   },

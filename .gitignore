@@ -59,4 +59,5 @@ coverage/
 
 # Temp folders
 tmp/
-temp/ 
+temp/ out-e2e/
+.vscode-test/

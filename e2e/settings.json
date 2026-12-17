@@ -1,0 +1,10 @@
+{
+  "files.simpleDialog.enable": true,
+  "workbench.colorTheme": "Default Dark Modern",
+  "workbench.startupEditor": "none",
+  "workbench.tips.enabled": false,
+  "security.workspace.trust.enabled": false,
+  "update.mode": "none",
+  "extensions.autoUpdate": false,
+  "telemetry.telemetryLevel": "off"
+}
